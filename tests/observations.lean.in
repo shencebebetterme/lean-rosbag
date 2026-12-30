@@ -1,0 +1,75 @@
+/- Appended to the five freshly issued proofs by the offline test. -/
+namespace Contrast
+open ROSBag
+
+/-- Preserve the source, the complete transform and point substreams, every
+receive time in playback order and the ordered consumer coordinates. -/
+structure Visible where
+  source : List Packet
+  transforms : List Packet
+  localPoints : List Packet
+  receiveTimes : List Nat
+  worldPoints : List (Nat × Vec)
+  deriving DecidableEq
+
+def observe (t : Trace) : Visible :=
+  ⟨t.source, t.replay.filter (·.kind != .point), points t.replay,
+    t.replay.map Packet.received, t.readings.map Reading.position⟩
+
+theorem equalStreams : observe Good.sample = observe Bad.sample := by decide +kernel
+
+theorem noDecisionOnSeparateStreams :
+    ¬ ∃ classify : Visible → Prop, ∀ t, classify (observe t) ↔ Valid t := by
+  rintro ⟨classify, h⟩
+  have yes := (h Good.sample).mpr Good.result
+  rw [equalStreams] at yes
+  exact Bad.violation ((h Bad.sample).mp yes)
+
+theorem maskedAndVisible :
+    Bad.sample.conflicts = [⟨6, 5, 1, ⟨12, 3, 1⟩, ⟨12, 3, 1⟩⟩] ∧
+    Drift.sample.conflicts = [⟨6, 5, 1, ⟨11, 3, 1⟩, ⟨13, 3, 1⟩⟩] ∧
+    Bad.sample.valuesMatch = true ∧ Drift.sample.valuesMatch = false := by
+  decide +kernel
+
+theorem independent :
+    Valid Alternate.sample := by
+  let a := Good.sample.replay[5]'(by decide +kernel)
+  let b := Good.sample.replay[6]'(by decide +kernel)
+  let pre := Good.sample.replay.take 5
+  let post := Good.sample.replay.drop 7
+  have part : Good.sample.replay = pre ++ a :: b :: post := by decide +kernel
+  have alt : Alternate.sample =
+      ⟨Good.sample.source, pre ++ b :: a :: post, Alternate.sample.readings⟩ := by decide +kernel
+  exact Eq.mpr (congrArg Valid alt)
+    (Good.result.swap_independent part (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel))
+
+theorem sortedRepair :
+    Bad.sample.restored Good.sample.readings = Good.sample := by
+  have tr : Bad.sample.Transport := of_decide_eq_true Bad.transport
+  rw [Trace.restored, restore_source tr]
+  decide +kernel
+
+def edit (t : Trace) := { t with
+  readings := t.readings.modify 0 fun r => { r with calibration := r.calibration + 1 } }
+
+theorem edited :
+    ¬Valid (edit Baseline.sample) ∧ ¬Valid (edit Good.sample) ∧ ¬Valid (edit Alternate.sample) :=
+  ⟨refute (by decide +kernel), refute (by decide +kernel), refute (by decide +kernel)⟩
+
+#print axioms noDecisionOnSeparateStreams
+#print axioms maskedAndVisible
+#print axioms independent
+#print axioms sortedRepair
+#print axioms edited
+#print axioms ROSBag.sound
+#print axioms ROSBag.complete
+#print axioms ROSBag.Valid.provenance
+#print axioms ROSBag.Valid.conservation
+#print axioms ROSBag.Valid.swap_independent
+#print axioms ROSBag.CDR.bits_exact
+#print axioms ROSBag.distinguishing_probe
+#print axioms ROSBag.restore_valid
+#print axioms ROSBag.diagnostic_iff
+#print axioms ROSBag.Valid.values_match
+end Contrast

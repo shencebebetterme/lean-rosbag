@@ -1,0 +1,9 @@
+name = "lean-rosbag"
+version = "0.1.0"
+defaultTargets = ["ROSBag"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "ROSBag"
